@@ -89,6 +89,15 @@ nav button:disabled{opacity:.35}
 .namebox button{flex:0 0 auto;padding:10px 14px}
 #codeBox{width:100%;margin-top:10px;padding:10px;font-size:14px;border:1.5px dashed #bbb;border-radius:10px;resize:none;display:none;font-family:inherit}
 .muted{font-size:16px!important;color:#666!important;margin-top:8px}
+.hero{cursor:pointer}
+.hero .go{color:#bbb;font-size:20px;margin-left:2px}
+.panel h3{font-size:20px;margin:16px 0 6px}
+.hist{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid #eee}
+.hist .info{flex:1;min-width:0}
+.hist .l1{font-size:18px;font-weight:700;color:#222}
+.hist .l2{font-size:15px;color:#777}
+.hist button{flex:0 0 auto;padding:8px 12px;font-size:16px;border-radius:10px;border:none;background:#e7f1e9;color:#1f5a2a;font-weight:700;font-family:inherit}
+.statgrid small{display:block;font-size:14px;color:#888;margin-top:2px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:rgba(20,20,20,.88);color:#fff;padding:12px 20px;border-radius:24px;font-size:18px;opacity:0;transition:.25s;pointer-events:none;z-index:6000;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
@@ -176,6 +185,15 @@ nav button:disabled{opacity:.35}
   <div class="row"><button class="primary" data-close>關閉</button></div>
 </div></div>
 
+<div class="overlay" id="ovHeroDetail"><div class="panel">
+  <h2 id="hdName"></h2>
+  <div class="statgrid" id="hdStats"></div>
+  <h3>最近過關紀錄</h3>
+  <div id="hdHist"></div>
+  <p class="muted" id="hdNote"></p>
+  <div class="row"><button class="primary" data-close>返回英雄榜</button></div>
+</div></div>
+
 <div class="overlay" id="ovPlayer"><div class="panel">
   <h2>目前玩家</h2>
   <p>輸入名字，之後過關的成績會記在這個名字下。同一支手機可以有好幾位玩家。</p>
@@ -230,7 +248,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.4', APP_DATE='2026-11-09';
+const APP_VERSION='v2.5', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -695,9 +713,16 @@ async function submitOnline(name){
   const o=onl();if(!o)return 'offline';
   const {fs,db}=o, el=Math.max(1,S.elapsed), mv=Math.max(1,S.moves), sc=score(), deal=S.deal, key=keyOf(name);
   const old=await ensureHero(name);
+  const hist=((old&&Array.isArray(old.history))?old.history:[]).slice(-29);
+  hist.push({deal,time:el,moves:mv,score:sc,at:Date.now()});
+  const better=(v,b)=>!old||typeof old[b]!=='number'||v<old[b];
   await fs.setDoc(fs.doc(db,'heroes',key),{name,wins:(old?old.wins:0)+1,
     bestTime:old?Math.min(old.bestTime,el):el,fewestMoves:old?Math.min(old.fewestMoves,mv):mv,
-    bestScore:Math.max(old?old.bestScore||0:0,sc),lastUid:o.uid,updatedAt:fs.serverTimestamp()});
+    bestScore:Math.max(old?old.bestScore||0:0,sc),
+    bestTimeDeal:better(el,'bestTime')?deal:(old.bestTimeDeal??null),
+    fewestMovesDeal:better(mv,'fewestMoves')?deal:(old.fewestMovesDeal??null),
+    bestScoreDeal:(!old||sc>(old.bestScore||0))?deal:(old.bestScoreDeal??null),
+    history:hist,lastUid:o.uid,updatedAt:fs.serverTimestamp()});
   delete heroCache[key];
   const rref=fs.doc(db,'dealRuns',String(deal),'runs',key);
   const rs=await fs.getDoc(rref);
@@ -706,8 +731,41 @@ async function submitOnline(name){
 }
 function heroRow(i,name,val,me){
   const medal=['🥇','🥈','🥉'];
-  return `<div class="hero${me?' me':''}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}</div><div class="vl">${val}</div></div>`;
+  return `<div class="hero${me?' me':''}" data-name="${esc(name)}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}</div><div class="vl">${val}</div><div class="go">›</div></div>`;
 }
+$('heroList').addEventListener('click',e=>{const row=e.target.closest&&e.target.closest('.hero[data-name]');if(row)showHeroDetail(row.dataset.name)});
+function fmtWhen(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`}
+function statCell(label,val,sub){return `<div><b>${val}</b><span>${label}</span>${sub?`<small>${sub}</small>`:''}</div>`}
+async function showHeroDetail(name){
+  $('hdName').textContent='👤 '+name;$('hdStats').innerHTML='';$('hdHist').innerHTML='<div class="empty">載入中…</div>';$('hdNote').textContent='';
+  show('ovHeroDetail');
+  let h=null;
+  const o=onl();
+  if(o){try{const snap=await o.fs.getDoc(o.fs.doc(o.db,'heroes',keyOf(name)));if(snap.exists())h=snap.data()}catch(e){console.warn(e)}}
+  else if(heroes[name])h=heroes[name];
+  if(!h){$('hdHist').innerHTML='<div class="empty">找不到這位玩家的紀錄</div>';return}
+  const dealTxt=d=>d?`第 #${d} 局`:'';
+  $('hdStats').innerHTML=
+    statCell('勝場',h.wins+' 勝')+
+    statCell('最快',fmt(h.bestTime),dealTxt(h.bestTimeDeal))+
+    statCell('最少步數',h.fewestMoves+' 步',dealTxt(h.fewestMovesDeal))+
+    statCell('最高分',h.bestScore||0,dealTxt(h.bestScoreDeal));
+  const hist=Array.isArray(h.history)?h.history.slice().reverse():[];
+  $('hdHist').innerHTML=hist.length?hist.map(r=>`<div class="hist"><div class="info"><div class="l1">第 #${r.deal} 局　${fmt(r.time)}・${r.moves} 步</div><div class="l2">${fmtWhen(r.at)}　分數 ${r.score}</div></div><button data-deal="${r.deal}">玩這局</button></div>`).join('')
+    :'<div class="empty">還沒有細節紀錄</div>';
+  const shown=hist.length, older=(h.wins||0)-shown;
+  $('hdNote').textContent=(older>0?`另外 ${older} 場是較早的紀錄，當時還沒有記錄細節。`:'')+'按「玩這局」可以挑戰同一副牌，比比看誰快。';
+}
+let playArmed=null;
+$('hdHist').addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('button[data-deal]');if(!b)return;
+  const deal=+b.dataset.deal;
+  if(S.moves>0&&!S.won&&playArmed!==b){
+    playArmed=b;b.textContent='再按一次';toast('會放棄目前這局，確定的話再按一次');
+    setTimeout(()=>{if(playArmed===b){playArmed=null;b.textContent='玩這局'}},3000);return;
+  }
+  playArmed=null;hide('ovHeroDetail');hide('ovHeroes');stopHeroes();newGame(deal);toast('開始第 #'+deal+' 局，加油！');
+});
 function stopHeroes(){if(heroUnsub){heroUnsub();heroUnsub=null}}
 function showLocalHeroes(){
   $('heroMode').textContent='📱 本機紀錄';
