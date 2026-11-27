@@ -89,7 +89,11 @@ nav button:disabled{opacity:.35}
 .namebox button{flex:0 0 auto;padding:10px 14px}
 #codeBox{width:100%;margin-top:10px;padding:10px;font-size:14px;border:1.5px dashed #bbb;border-radius:10px;resize:none;display:none;font-family:inherit}
 .muted{font-size:16px!important;color:#666!important;margin-top:8px}
-.hero{cursor:pointer}
+.hero{cursor:pointer;flex-wrap:wrap}
+.hero .sub{flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:44px;margin-top:4px}
+.hero .sub .when{flex:1;font-size:15px;color:#666;font-weight:400;min-width:0}
+.hero .sub button,.hist .share{flex:0 0 auto;padding:6px 10px;font-size:15px;border-radius:9px;border:none;background:#e7f1e9;color:#1f5a2a;font-weight:700;font-family:inherit}
+.hero .sub button.sh,.hist .share{background:#eef0f2;color:#333}
 .hero .go{color:#bbb;font-size:20px;margin-left:2px}
 .panel h3{font-size:20px;margin:16px 0 6px}
 .hist{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid #eee}
@@ -248,7 +252,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.5', APP_DATE='2026-11-27';
+const APP_VERSION='v2.6', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -720,20 +724,46 @@ async function submitOnline(name){
     bestTime:old?Math.min(old.bestTime,el):el,fewestMoves:old?Math.min(old.fewestMoves,mv):mv,
     bestScore:Math.max(old?old.bestScore||0:0,sc),
     bestTimeDeal:better(el,'bestTime')?deal:(old.bestTimeDeal??null),
+    bestTimeAt:better(el,'bestTime')?Date.now():(old.bestTimeAt??null),
     fewestMovesDeal:better(mv,'fewestMoves')?deal:(old.fewestMovesDeal??null),
+    fewestMovesAt:better(mv,'fewestMoves')?Date.now():(old.fewestMovesAt??null),
     bestScoreDeal:(!old||sc>(old.bestScore||0))?deal:(old.bestScoreDeal??null),
+    lastDeal:deal,lastAt:Date.now(),
     history:hist,lastUid:o.uid,updatedAt:fs.serverTimestamp()});
   delete heroCache[key];
   const rref=fs.doc(db,'dealRuns',String(deal),'runs',key);
   const rs=await fs.getDoc(rref);
-  if(!rs.exists()||el<rs.data().time)await fs.setDoc(rref,{name,time:el,moves:mv,lastUid:o.uid,at:fs.serverTimestamp()});
+  if(!rs.exists()||el<rs.data().time)await fs.setDoc(rref,{name,time:el,moves:mv,lastUid:o.uid,at:fs.serverTimestamp(),atMs:Date.now()});
   return 'ok';
 }
-function heroRow(i,name,val,me){
+function heroRow(i,name,val,me,deal,at,label){
   const medal=['🥇','🥈','🥉'];
-  return `<div class="hero${me?' me':''}" data-name="${esc(name)}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}</div><div class="vl">${val}</div><div class="go">›</div></div>`;
+  const sub=deal?`<div class="sub"><span class="when">${label||''}第 #${deal} 局${at?'・'+fmtWhen(at):''}</span><button data-deal="${deal}">挑戰</button><button class="sh" data-share="${deal}" data-who="${esc(name)}">分享</button></div>`
+    :(label===null?'':`<div class="sub"><span class="when">較早的紀錄，沒有記下局號</span></div>`);
+  return `<div class="hero${me?' me':''}" data-name="${esc(name)}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}</div><div class="vl">${val}</div><div class="go">›</div>${sub}</div>`;
 }
-$('heroList').addEventListener('click',e=>{const row=e.target.closest&&e.target.closest('.hero[data-name]');if(row)showHeroDetail(row.dataset.name)});
+/* challenge links: ...?deal=1234 opens that exact deal */
+function dealLink(deal){return location.origin+location.pathname+'?deal='+deal}
+async function shareDeal(deal,text){
+  const url=dealLink(deal), msg=(text?text+'\n':'')+'來挑戰第 #'+deal+' 局：';
+  try{if(navigator.share){await navigator.share({title:'新接龍 第 #'+deal+' 局',text:msg,url});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(msg+url);toast('挑戰連結已複製，貼到 LINE 就可以')}
+  catch(e){toast('挑戰連結：'+url)}
+}
+let challengeArmed=null;
+function challenge(b,deal){
+  if(S.moves>0&&!S.won&&challengeArmed!==b){
+    const old=b.textContent;challengeArmed=b;b.textContent='再按一次';toast('會放棄目前這局，確定的話再按一次');
+    setTimeout(()=>{if(challengeArmed===b){challengeArmed=null;b.textContent=old}},3000);return;
+  }
+  challengeArmed=null;hide('ovHeroDetail');hide('ovHeroes');stopHeroes();newGame(deal);toast('開始第 #'+deal+' 局，加油！');
+}
+$('heroList').addEventListener('click',e=>{
+  const t=e.target.closest?e.target:null;if(!t)return;
+  const sh=t.closest('button[data-share]');if(sh){e.stopPropagation();const v=sh.closest('.hero').querySelector('.vl').textContent;shareDeal(+sh.dataset.share,`${sh.dataset.who} 在第 #${sh.dataset.share} 局的成績：${v}`);return}
+  const ch=t.closest('button[data-deal]');if(ch){e.stopPropagation();challenge(ch,+ch.dataset.deal);return}
+  const row=t.closest('.hero[data-name]');if(row)showHeroDetail(row.dataset.name);
+});
 function fmtWhen(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`}
 function statCell(label,val,sub){return `<div><b>${val}</b><span>${label}</span>${sub?`<small>${sub}</small>`:''}</div>`}
 async function showHeroDetail(name){
@@ -751,20 +781,15 @@ async function showHeroDetail(name){
     statCell('最少步數',h.fewestMoves+' 步',dealTxt(h.fewestMovesDeal))+
     statCell('最高分',h.bestScore||0,dealTxt(h.bestScoreDeal));
   const hist=Array.isArray(h.history)?h.history.slice().reverse():[];
-  $('hdHist').innerHTML=hist.length?hist.map(r=>`<div class="hist"><div class="info"><div class="l1">第 #${r.deal} 局　${fmt(r.time)}・${r.moves} 步</div><div class="l2">${fmtWhen(r.at)}　分數 ${r.score}</div></div><button data-deal="${r.deal}">玩這局</button></div>`).join('')
+  $('hdHist').innerHTML=hist.length?hist.map(r=>`<div class="hist"><div class="info"><div class="l1">第 #${r.deal} 局　${fmt(r.time)}・${r.moves} 步</div><div class="l2">${fmtWhen(r.at)}　分數 ${r.score}</div></div><button data-deal="${r.deal}">挑戰</button><button class="share" data-share="${r.deal}" data-txt="${esc(name)} 在第 #${r.deal} 局：${fmt(r.time)}・${r.moves} 步">分享</button></div>`).join('')
     :'<div class="empty">還沒有細節紀錄</div>';
   const shown=hist.length, older=(h.wins||0)-shown;
-  $('hdNote').textContent=(older>0?`另外 ${older} 場是較早的紀錄，當時還沒有記錄細節。`:'')+'按「玩這局」可以挑戰同一副牌，比比看誰快。';
+  $('hdNote').textContent=(older>0?`另外 ${older} 場是較早的紀錄，當時還沒有記錄細節。`:'')+'按「挑戰」玩同一副牌，按「分享」把挑戰連結傳給朋友。';
 }
-let playArmed=null;
 $('hdHist').addEventListener('click',e=>{
-  const b=e.target.closest&&e.target.closest('button[data-deal]');if(!b)return;
-  const deal=+b.dataset.deal;
-  if(S.moves>0&&!S.won&&playArmed!==b){
-    playArmed=b;b.textContent='再按一次';toast('會放棄目前這局，確定的話再按一次');
-    setTimeout(()=>{if(playArmed===b){playArmed=null;b.textContent='玩這局'}},3000);return;
-  }
-  playArmed=null;hide('ovHeroDetail');hide('ovHeroes');stopHeroes();newGame(deal);toast('開始第 #'+deal+' 局，加油！');
+  const t=e.target.closest?e.target:null;if(!t)return;
+  const sh=t.closest('button[data-share]');if(sh){shareDeal(+sh.dataset.share,sh.dataset.txt);return}
+  const b=t.closest('button[data-deal]');if(b)challenge(b,+b.dataset.deal);
 });
 function stopHeroes(){if(heroUnsub){heroUnsub();heroUnsub=null}}
 function showLocalHeroes(){
@@ -772,7 +797,7 @@ function showLocalHeroes(){
   $('heroNote').textContent='目前連不上線上英雄榜，先顯示這支手機上的紀錄。';
   if(heroTab==='deal'){$('heroList').innerHTML='<div class="empty">「本局」排行需要連上線上英雄榜</div>';return}
   const arr=rankList(heroTab);
-  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(heroTab,h),n===player)).join('')
+  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(heroTab,h),n===player,null,null,null)).join('')
     :'<div class="empty">還沒有人上榜，過關後登錄名字就會出現在這裡</div>';
 }
 function showHeroes(){
@@ -782,7 +807,7 @@ function showHeroes(){
   if(!o){showLocalHeroes();return}
   const {fs,db}=o;
   $('heroMode').textContent=heroTab==='deal'?`🌐 第 #${S.deal} 局排行`:'🌐 線上英雄榜（即時更新）';
-  $('heroNote').textContent='過關並登錄名字就會上榜。和朋友比同一局：選單 → 選擇局號。';
+  $('heroNote').textContent='每筆成績都寫了是第幾局、什麼時候。按「挑戰」玩同一局，按「分享」把連結傳給朋友。';
   $('heroList').innerHTML='<div class="empty">載入中…</div>';
   const q=heroTab==='deal'
     ?fs.query(fs.collection(db,'dealRuns',String(S.deal),'runs'),fs.orderBy('time','asc'),fs.limit(50))
@@ -793,7 +818,11 @@ function showHeroes(){
     const rows=snap.docs.map(d=>d.data());
     $('heroList').innerHTML=rows.length?rows.map((r,i)=>{
       const val=tab==='deal'?`${fmt(r.time)}・${r.moves} 步`:tab==='wins'?r.wins+' 勝':tab==='bestTime'?fmt(r.bestTime):r.fewestMoves+' 步';
-      return heroRow(i,r.name,val,!!player&&keyOf(r.name)===keyOf(player));
+      const me=!!player&&keyOf(r.name)===keyOf(player);
+      if(tab==='deal')return heroRow(i,r.name,val,me,S.deal,r.atMs||(r.at&&r.at.toMillis?r.at.toMillis():0),'');
+      if(tab==='wins')return heroRow(i,r.name,val,me,r.lastDeal,r.lastAt,'最近過關：');
+      if(tab==='bestTime')return heroRow(i,r.name,val,me,r.bestTimeDeal,r.bestTimeAt,'');
+      return heroRow(i,r.name,val,me,r.fewestMovesDeal,r.fewestMovesAt,'');
     }).join(''):`<div class="empty">${tab==='deal'?'這一局還沒有人過關，搶第一！':'還沒有人上榜，搶第一！'}</div>`;
   },err=>{console.warn(err);showLocalHeroes()});
 }
@@ -811,7 +840,7 @@ $('bSavePlayer').onclick=()=>{if(setPlayer($('inPlayer').value)){hide('ovPlayer'
 $('inPlayer').addEventListener('keydown',e=>{if(e.key==='Enter')$('bSavePlayer').click()});
 function resultCode(){
   const who=S.recordedBy||player;
-  return `🃏 新接龍 #${S.deal} 過關！\n⏱ ${fmt(S.elapsed)}　👣 ${S.moves} 步　🏆 ${score()} 分${who?'\n— '+who:''}`;
+  return `🃏 新接龍 #${S.deal} 過關！\n⏱ ${fmt(S.elapsed)}　👣 ${S.moves} 步　🏆 ${score()} 分${who?'\n— '+who:''}\n來挑戰同一局：${dealLink(S.deal)}`;
 }
 function winRankText(name){
   const arr=rankList('wins');const i=arr.findIndex(([n])=>n===name);
@@ -970,6 +999,16 @@ async function checkUpdate(){
 setTimeout(checkUpdate,2500);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(checkUpdate,800)});
 setInterval(()=>{if(!document.hidden)checkUpdate()},10*60*1000);
+/* open a challenge link: ?deal=1234 */
+(function openDealFromLink(){
+  try{
+    const u=new URL(location.href);const d=parseInt(u.searchParams.get('deal'),10);
+    if(!(d>=1&&d<=32000))return;
+    u.searchParams.delete('deal');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash);
+    if(S&&S.deal===d&&!S.won)return; // already on it
+    setTimeout(()=>{newGame(d);toast('挑戰第 #'+d+' 局，加油！')},needLogin?0:600);
+  }catch(e){}
+})();
 window.__fc={get S(){return S},plan,apply,findHint,smart,dealCols,loc};
 })();
 </script>
