@@ -102,6 +102,14 @@ nav button:disabled{opacity:.35}
 .hist .l2{font-size:15px;color:#777}
 .hist button{flex:0 0 auto;padding:8px 12px;font-size:16px;border-radius:10px;border:none;background:#e7f1e9;color:#1f5a2a;font-weight:700;font-family:inherit}
 .statgrid small{display:block;font-size:14px;color:#888;margin-top:2px}
+.hero-banner{display:none;margin:10px 0 4px;padding:12px 10px;border-radius:14px;text-align:center;
+  background:linear-gradient(135deg,#fff3c4,#ffd86b 55%,#ffbf3b);color:#5a3b00;box-shadow:0 4px 14px rgba(230,160,0,.35);animation:pop .6s cubic-bezier(.2,1.6,.4,1)}
+.hero-banner.show{display:block}
+.hero-banner .t{font-size:22px;font-weight:800}
+.hero-banner .l{font-size:17px;font-weight:700;margin-top:4px}
+@keyframes pop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
+.win .big{animation:bounceIn .8s cubic-bezier(.2,1.6,.4,1)}
+@keyframes bounceIn{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:rgba(20,20,20,.88);color:#fff;padding:12px 20px;border-radius:24px;font-size:18px;opacity:0;transition:.25s;pointer-events:none;z-index:6000;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
@@ -136,6 +144,7 @@ nav button:disabled{opacity:.35}
   <div class="menu-item" id="miStats">統計<span>›</span></div>
   <div class="menu-item" id="miRules">遊戲規則<span>›</span></div>
   <div class="menu-item" id="miTap">點一下自動移動<div class="switch" id="swTap"></div></div>
+  <div class="menu-item" id="miSound">音效<div class="switch" id="swSound"></div></div>
   <div class="row"><button data-close>關閉</button></div>
   <p class="muted" style="text-align:center">新接龍 版本 <b id="verLabel"></b></p>
 </div></div>
@@ -210,6 +219,7 @@ nav button:disabled{opacity:.35}
   <div class="big">🎉</div>
   <h2>過關！</h2>
   <p style="text-align:center" id="winText"></p>
+  <div class="hero-banner" id="heroBanner"><div class="t">🏆 恭喜登上英雄榜！</div><div id="heroLines"></div></div>
   <p style="text-align:center;font-weight:600;color:#2f8f37;margin-top:6px" id="winRank"></p>
   <div class="namebox" id="winName"><input id="inWinName" maxlength="12" placeholder="輸入名字登上英雄榜"><button class="primary" id="bWinSave">登錄</button></div>
   <textarea id="codeBox" rows="3" readonly></textarea>
@@ -252,7 +262,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.6', APP_DATE='2026-11-27';
+const APP_VERSION='v2.7', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -264,6 +274,7 @@ function load(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let stats=load('fc_stats',{played:0,won:0,streak:0,bestStreak:0,bestTime:null,fewestMoves:null});
 let settings=load('fc_settings',{tapAuto:true});
+if(settings.sound===undefined)settings.sound=true;
 
 /* ---------- deal (classic numbered deals, 1-32000) ---------- */
 function dealCols(seed){
@@ -391,6 +402,75 @@ function autoCollect(){
   persist();
   checkWin();
 }
+/* ---------- celebrations ---------- */
+let audioCtx=null;
+function unlockAudio(){try{if(!audioCtx){const A=window.AudioContext||window.webkitAudioContext;if(A)audioCtx=new A()}if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume()}catch(e){}}
+window.addEventListener('pointerdown',unlockAudio,{passive:true});
+function playNotes(notes){
+  if(!settings.sound||!audioCtx)return;
+  try{
+    const t0=audioCtx.currentTime+0.05;
+    notes.forEach(([f,at,dur,type])=>{
+      const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+      o.type=type||'triangle';o.frequency.value=f;
+      g.gain.setValueAtTime(0.0001,t0+at);g.gain.exponentialRampToValueAtTime(0.25,t0+at+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+at+dur);
+      o.connect(g);g.connect(audioCtx.destination);o.start(t0+at);o.stop(t0+at+dur+0.05);
+    });
+  }catch(e){}
+}
+const winTune=()=>playNotes([[523,0,.18],[659,.15,.18],[784,.3,.18],[1047,.45,.5]]);
+const heroTune=()=>playNotes([[392,0,.15,'square'],[392,.16,.15,'square'],[392,.32,.15,'square'],[523,.5,.6,'square'],[659,.75,.25],[784,.95,.25],[1047,1.15,.8]]);
+function confetti(gold){
+  const c=document.createElement('canvas'),dpr=Math.min(2,window.devicePixelRatio||1);
+  c.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:6500;pointer-events:none';
+  c.width=innerWidth*dpr;c.height=innerHeight*dpr;document.body.appendChild(c);
+  const x=c.getContext('2d');x.scale(dpr,dpr);
+  const cols=gold?['#ffd700','#ffbf00','#fff1a8','#ffe066','#f5b700','#ffffff']:['#ff4d6d','#ffd23f','#3bceac','#4d96ff','#b15eff','#ff8c42'];
+  const N=gold?180:140, ps=[];
+  for(let i=0;i<N;i++)ps.push({x:innerWidth*(gold?0.5:Math.random()),y:gold?innerHeight*0.45:-20-Math.random()*innerHeight*0.4,
+    vx:gold?(Math.random()-0.5)*16:(Math.random()-0.5)*3,vy:gold?-6-Math.random()*12:2+Math.random()*3,
+    w:6+Math.random()*7,h:4+Math.random()*5,r:Math.random()*6,vr:(Math.random()-0.5)*0.3,c:cols[i%cols.length]});
+  const start=performance.now();
+  (function f(now){
+    const t=now-start;x.clearRect(0,0,innerWidth,innerHeight);
+    ps.forEach(p=>{p.vy+=gold?0.35:0.05;p.vx*=0.99;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;
+      x.save();x.translate(p.x,p.y);x.rotate(p.r);x.globalAlpha=Math.max(0,1-Math.max(0,t-2600)/900);
+      x.fillStyle=p.c;x.fillRect(-p.w/2,-p.h/2,p.w,p.h);x.restore()});
+    if(t<3500)requestAnimationFrame(f);else c.remove();
+  })(start);
+}
+// classic bouncing cards flying out of the foundations
+let fountainOn=false;
+function cardFountain(){
+  fountainOn=true;
+  const order=[];for(let r=12;r>=0;r--)for(let s=0;s<4;s++){const id=r*4+s;if(S.found[s].includes(id))order.push(id)}
+  const floor=L.H-L.ch, actors=[];let next=0;const t0=performance.now();
+  order.forEach(id=>{cardEl[id].style.transition='none'});
+  (function f(now){
+    while(next<order.length&&now-t0>next*55){
+      const id=order[next++],p=P[id];
+      actors.push({id,x:p[0],y:p[1],vx:(Math.random()<0.5?-1:1)*(2+Math.random()*3.5),vy:-Math.random()*6,z:3000+next});
+    }
+    actors.forEach(a=>{
+      if(a.done)return;
+      a.vy+=0.55;a.x+=a.vx;a.y+=a.vy;
+      if(a.y>floor){a.y=floor;a.vy*=-0.72}
+      if(a.x<-L.cw-10||a.x>L.W+10)a.done=true;
+      const e=cardEl[a.id];e.style.zIndex=a.z;e.style.transform=`translate(${a.x}px,${a.y}px)`;
+    });
+    if(now-t0<6500&&(next<order.length||actors.some(a=>!a.done)))requestAnimationFrame(f);
+    else{order.forEach(id=>{cardEl[id].style.transition=''});fountainOn=false;render()}
+  })(t0);
+}
+function celebrateWin(){winTune();confetti(false);cardFountain()}
+function celebrateHero(lines){
+  if(!lines.length)return;
+  $('heroLines').innerHTML=lines.map(l=>`<div class="l">${l}</div>`).join('');
+  const b=$('heroBanner');b.classList.remove('show');void b.offsetWidth;b.classList.add('show');
+  heroTune();confetti(true);
+  if(typeof startWinCountdown==='function'&&$('ovWin').classList.contains('show')&&winTimer)startWinCountdown(); // give time to enjoy it
+}
 function checkWin(){
   if(S.won||foundCount()<52)return;
   S.won=true;
@@ -398,13 +478,15 @@ function checkWin(){
   if(stats.bestTime===null||S.elapsed<stats.bestTime)stats.bestTime=S.elapsed;
   if(stats.fewestMoves===null||S.moves<stats.fewestMoves)stats.fewestMoves=S.moves;
   save('fc_stats',stats);persist();
+  setTimeout(celebrateWin,350);
   setTimeout(()=>{
+    $('heroBanner').classList.remove('show');
     $('winText').innerHTML=`第 #${S.deal} 局<br>時間 ${fmt(S.elapsed)}　步數 ${S.moves}　分數 ${score()}`;
     prepareWin();
     show('ovWin');
     startWinCountdown();
     if(typeof presenceWrite==='function')presenceWrite(false);
-  },500);
+  },3000);
 }
 
 /* hint */
@@ -595,6 +677,7 @@ function newGame(deal){
   abandonCheck();
   S=fresh(deal||randomDeal());undoStack=[];sel=null;busy=false;
   if(typeof stopWinCountdown==='function')stopWinCountdown();
+  fountainOn=false;
   hide('ovWin');persist();dealAnimation();
   if(typeof presenceWrite==='function')presenceWrite(false);
 }
@@ -619,7 +702,8 @@ $('bHint').onclick=()=>{
   els.forEach(e=>{e.classList.remove('hint');void e.offsetWidth;e.classList.add('hint')});
   setTimeout(()=>els.forEach(e=>e.classList.remove('hint')),2000);
 };
-$('bMenu').onclick=()=>{$('swTap').classList.toggle('on',settings.tapAuto);show('ovMenu')};
+$('bMenu').onclick=()=>{$('swTap').classList.toggle('on',settings.tapAuto);$('swSound').classList.toggle('on',settings.sound);show('ovMenu')};
+$('miSound').onclick=()=>{settings.sound=!settings.sound;save('fc_settings',settings);$('swSound').classList.toggle('on',settings.sound);unlockAudio();if(settings.sound)winTune();toast(settings.sound?'音效：開':'音效：關')};
 $('miTap').onclick=()=>{settings.tapAuto=!settings.tapAuto;save('fc_settings',settings);$('swTap').classList.toggle('on',settings.tapAuto);sel=null;render();
   toast(settings.tapAuto?'點一下：自動移動':'點一下選牌，再點目的地')};
 $('miDeal').onclick=()=>{hide('ovMenu');$('inDeal').value=S.deal;show('ovDeal');setTimeout(()=>$('inDeal').select(),50)};
@@ -720,6 +804,7 @@ async function submitOnline(name){
   const hist=((old&&Array.isArray(old.history))?old.history:[]).slice(-29);
   hist.push({deal,time:el,moves:mv,score:sc,at:Date.now()});
   const better=(v,b)=>!old||typeof old[b]!=='number'||v<old[b];
+  const newTime=!!old&&better(el,'bestTime'), newMoves=!!old&&better(mv,'fewestMoves');
   await fs.setDoc(fs.doc(db,'heroes',key),{name,wins:(old?old.wins:0)+1,
     bestTime:old?Math.min(old.bestTime,el):el,fewestMoves:old?Math.min(old.fewestMoves,mv):mv,
     bestScore:Math.max(old?old.bestScore||0:0,sc),
@@ -734,7 +819,15 @@ async function submitOnline(name){
   const rref=fs.doc(db,'dealRuns',String(deal),'runs',key);
   const rs=await fs.getDoc(rref);
   if(!rs.exists()||el<rs.data().time)await fs.setDoc(rref,{name,time:el,moves:mv,lastUid:o.uid,at:fs.serverTimestamp(),atMs:Date.now()});
-  return 'ok';
+  // where do we stand now?
+  const rankIn=async(q)=>{try{const qs=await fs.getDocs(q);const i=qs.docs.findIndex(d=>keyOf(d.data().name)===key);return i>=0?i+1:0}catch(e){return 0}};
+  const H=fs.collection(db,'heroes');
+  const [winsRank,timeRank,movesRank,dealRank]=await Promise.all([
+    rankIn(fs.query(H,fs.orderBy('wins','desc'),fs.limit(10))),
+    rankIn(fs.query(H,fs.orderBy('bestTime','asc'),fs.limit(10))),
+    rankIn(fs.query(H,fs.orderBy('fewestMoves','asc'),fs.limit(10))),
+    rankIn(fs.query(fs.collection(db,'dealRuns',String(deal),'runs'),fs.orderBy('time','asc'),fs.limit(10)))]);
+  return {winsRank,timeRank,movesRank,dealRank,newTime,newMoves,deal};
 }
 function heroRow(i,name,val,me,deal,at,label){
   const medal=['🥇','🥈','🥉'];
@@ -851,7 +944,18 @@ function registerWin(){
   if(!onl()){$('winRank').textContent=winRankText(player);return}
   if(S.onlineSent)return;S.onlineSent=true;
   $('winRank').textContent='登錄線上英雄榜中…';
-  submitOnline(player).then(()=>{$('winRank').textContent=`🌐 ${player} 已登上線上英雄榜！`})
+  submitOnline(player).then(r=>{
+    $('winRank').textContent=`🌐 ${player} 的成績已記錄到線上英雄榜`;
+    if(!r||typeof r!=='object')return;
+    const L2=[];
+    if(r.timeRank&&r.newTime)L2.push(`⚡ 最快時間 第 ${r.timeRank} 名`);
+    if(r.movesRank&&r.newMoves)L2.push(`👣 最少步數 第 ${r.movesRank} 名`);
+    if(r.winsRank&&r.winsRank<=3)L2.push(`🥇 勝場 第 ${r.winsRank} 名`);
+    if(r.dealRank===1)L2.push(`👑 第 #${r.deal} 局 目前第一名`);
+    if(r.newTime&&!r.timeRank)L2.push('⚡ 個人最快新紀錄');
+    if(r.newMoves&&!r.movesRank)L2.push('👣 個人最少步數新紀錄');
+    celebrateHero(L2);
+  })
     .catch(e=>{console.warn(e);S.onlineSent=false;$('winRank').textContent='線上登錄失敗，已先存在本機'});
 }
 function prepareWin(){
@@ -890,7 +994,7 @@ let relayoutTimers=[];
 function scheduleRelayout(){
   relayoutTimers.forEach(clearTimeout);
   // iOS reports the new size a little after the rotation, so measure a few times
-  relayoutTimers=[0,120,300,700].map(t=>setTimeout(()=>{if(drag)return;fitScreen();layout();render()},t));
+  relayoutTimers=[0,120,300,700].map(t=>setTimeout(()=>{if(drag||fountainOn)return;fitScreen();layout();render()},t));
 }
 window.addEventListener('resize',scheduleRelayout);
 window.addEventListener('orientationchange',scheduleRelayout);
