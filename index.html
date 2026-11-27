@@ -31,7 +31,7 @@ header .stats span{font-weight:700;font-size:17px}
 .slot.col::before{content:"";position:absolute;left:0;top:0;right:0;height:var(--ch);border-radius:6px;border:none;background:rgba(255,255,255,.08)}
 .card{position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);border-radius:6px;background:#ffffff;border:1px solid #d4d4d4;box-shadow:0 1px 2px rgba(0,0,0,.5),inset 0 0 0 1px #fff;color:#000;filter:brightness(1.04) contrast(1.06);font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;transition:transform .2s ease,box-shadow .15s;will-change:transform;overflow:hidden}
 .card.red{color:#ff0a24}
-.card .tl{position:absolute;z-index:2;left:calc(var(--cw)*.06);right:calc(var(--cw)*.06);top:calc(var(--cw)*.03);display:flex;align-items:center;justify-content:space-between;font-weight:700;line-height:1;font-size:calc(var(--cw)*.5);letter-spacing:-1px}
+.card .tl{position:absolute;z-index:2;left:calc(var(--cw)*.06);right:calc(var(--cw)*.06);top:calc(var(--cw)*.03);display:flex;align-items:center;justify-content:space-between;font-weight:500;line-height:1;font-size:calc(var(--cw)*.5);letter-spacing:-.5px}
 .card .tl svg{width:calc(var(--cw)*.34);height:calc(var(--cw)*.34)}
 .card .tl.ten{font-size:calc(var(--cw)*.45);letter-spacing:-3px}
 .card .tl.ten svg{width:calc(var(--cw)*.28);height:calc(var(--cw)*.28)}
@@ -89,7 +89,8 @@ nav button:disabled{opacity:.35}
 .namebox button{flex:0 0 auto;padding:10px 14px}
 #codeBox{width:100%;margin-top:10px;padding:10px;font-size:14px;border:1.5px dashed #bbb;border-radius:10px;resize:none;display:none;font-family:inherit}
 .muted{font-size:16px!important;color:#666!important;margin-top:8px}
-.hero{cursor:pointer;flex-wrap:wrap}
+.hero{cursor:pointer}
+.hero .meta{font-size:14px;color:#888;font-weight:400;margin-top:2px}
 .hero .sub{flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:44px;margin-top:4px}
 .hero .sub .when{flex:1;font-size:15px;color:#666;font-weight:400;min-width:0}
 .hero .sub button,.hist .share{flex:0 0 auto;padding:6px 10px;font-size:15px;border-radius:9px;border:none;background:#e7f1e9;color:#1f5a2a;font-weight:700;font-family:inherit}
@@ -184,7 +185,7 @@ nav button:disabled{opacity:.35}
 
 <div class="overlay" id="ovHeroes"><div class="panel">
   <h2>🏆 英雄榜</h2>
-  <div class="tabs"><button data-k="wins" class="on">勝場</button><button data-k="bestTime">最快</button><button data-k="fewestMoves">最少步數</button><button data-k="deal">本局</button></div>
+  <div class="tabs"><button data-k="wins" class="on">勝場</button><button data-k="bestTime">最快</button><button data-k="deal">本局</button></div>
   <p class="muted" id="heroMode" style="margin:0 0 6px"></p>
   <div id="heroList"></div>
   <p class="muted" id="heroNote"></p>
@@ -262,7 +263,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.7', APP_DATE='2026-11-27';
+const APP_VERSION='v2.8', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -831,10 +832,10 @@ async function submitOnline(name){
 }
 function heroRow(i,name,val,me,deal,at,label){
   const medal=['🥇','🥈','🥉'];
-  const sub=deal?`<div class="sub"><span class="when">${label||''}第 #${deal} 局${at?'・'+fmtWhen(at):''}</span><button data-deal="${deal}">挑戰</button><button class="sh" data-share="${deal}" data-who="${esc(name)}">分享</button></div>`
-    :(label===null?'':`<div class="sub"><span class="when">較早的紀錄，沒有記下局號</span></div>`);
-  return `<div class="hero${me?' me':''}" data-name="${esc(name)}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}</div><div class="vl">${val}</div><div class="go">›</div>${sub}</div>`;
+  const meta=deal?`第 #${deal} 局${at?'・'+fmtWhenShort(at):''}`:(at?fmtWhenShort(at):'');
+  return `<div class="hero${me?' me':''}" data-name="${esc(name)}"><div class="rk">${medal[i]||i+1}</div><div class="nm">${esc(name)}${meta?`<div class="meta">${meta}</div>`:''}</div><div class="vl">${val}</div><div class="go">›</div></div>`;
 }
+function fmtWhenShort(ms){const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()}`}
 /* challenge links: ...?deal=1234 opens that exact deal */
 function dealLink(deal){return location.origin+location.pathname+'?deal='+deal}
 async function shareDeal(deal,text){
@@ -851,12 +852,7 @@ function challenge(b,deal){
   }
   challengeArmed=null;hide('ovHeroDetail');hide('ovHeroes');stopHeroes();newGame(deal);toast('開始第 #'+deal+' 局，加油！');
 }
-$('heroList').addEventListener('click',e=>{
-  const t=e.target.closest?e.target:null;if(!t)return;
-  const sh=t.closest('button[data-share]');if(sh){e.stopPropagation();const v=sh.closest('.hero').querySelector('.vl').textContent;shareDeal(+sh.dataset.share,`${sh.dataset.who} 在第 #${sh.dataset.share} 局的成績：${v}`);return}
-  const ch=t.closest('button[data-deal]');if(ch){e.stopPropagation();challenge(ch,+ch.dataset.deal);return}
-  const row=t.closest('.hero[data-name]');if(row)showHeroDetail(row.dataset.name);
-});
+$('heroList').addEventListener('click',e=>{const row=e.target.closest&&e.target.closest('.hero[data-name]');if(row)showHeroDetail(row.dataset.name)});
 function fmtWhen(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`}
 function statCell(label,val,sub){return `<div><b>${val}</b><span>${label}</span>${sub?`<small>${sub}</small>`:''}</div>`}
 async function showHeroDetail(name){
@@ -890,17 +886,18 @@ function showLocalHeroes(){
   $('heroNote').textContent='目前連不上線上英雄榜，先顯示這支手機上的紀錄。';
   if(heroTab==='deal'){$('heroList').innerHTML='<div class="empty">「本局」排行需要連上線上英雄榜</div>';return}
   const arr=rankList(heroTab);
-  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(heroTab,h),n===player,null,null,null)).join('')
+  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(heroTab,h),n===player,null,null)).join('')
     :'<div class="empty">還沒有人上榜，過關後登錄名字就會出現在這裡</div>';
 }
 function showHeroes(){
+  if(heroTab==='fewestMoves')heroTab='wins';
   document.querySelectorAll('#ovHeroes .tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===heroTab));
   show('ovHeroes');stopHeroes();
   const o=onl();
   if(!o){showLocalHeroes();return}
   const {fs,db}=o;
-  $('heroMode').textContent=heroTab==='deal'?`🌐 第 #${S.deal} 局排行`:'🌐 線上英雄榜（即時更新）';
-  $('heroNote').textContent='每筆成績都寫了是第幾局、什麼時候。按「挑戰」玩同一局，按「分享」把連結傳給朋友。';
+  $('heroMode').textContent=heroTab==='deal'?`第 #${S.deal} 局`:'';
+  $('heroNote').textContent='點名字可以看紀錄、挑戰同一局。';
   $('heroList').innerHTML='<div class="empty">載入中…</div>';
   const q=heroTab==='deal'
     ?fs.query(fs.collection(db,'dealRuns',String(S.deal),'runs'),fs.orderBy('time','asc'),fs.limit(50))
@@ -910,12 +907,11 @@ function showHeroes(){
     if(tab!==heroTab)return;
     const rows=snap.docs.map(d=>d.data());
     $('heroList').innerHTML=rows.length?rows.map((r,i)=>{
-      const val=tab==='deal'?`${fmt(r.time)}・${r.moves} 步`:tab==='wins'?r.wins+' 勝':tab==='bestTime'?fmt(r.bestTime):r.fewestMoves+' 步';
+      const val=tab==='deal'?fmt(r.time):tab==='wins'?r.wins+' 勝':fmt(r.bestTime);
       const me=!!player&&keyOf(r.name)===keyOf(player);
-      if(tab==='deal')return heroRow(i,r.name,val,me,S.deal,r.atMs||(r.at&&r.at.toMillis?r.at.toMillis():0),'');
-      if(tab==='wins')return heroRow(i,r.name,val,me,r.lastDeal,r.lastAt,'最近過關：');
-      if(tab==='bestTime')return heroRow(i,r.name,val,me,r.bestTimeDeal,r.bestTimeAt,'');
-      return heroRow(i,r.name,val,me,r.fewestMovesDeal,r.fewestMovesAt,'');
+      if(tab==='deal')return heroRow(i,r.name,val,me,null,r.atMs||(r.at&&r.at.toMillis?r.at.toMillis():0));
+      if(tab==='wins')return heroRow(i,r.name,val,me,null,null);
+      return heroRow(i,r.name,val,me,r.bestTimeDeal,r.bestTimeAt);
     }).join(''):`<div class="empty">${tab==='deal'?'這一局還沒有人過關，搶第一！':'還沒有人上榜，搶第一！'}</div>`;
   },err=>{console.warn(err);showLocalHeroes()});
 }
