@@ -99,7 +99,8 @@ nav button:disabled{opacity:.35}
 .panel h3{font-size:20px;margin:16px 0 6px}
 .hist{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid #eee}
 .hist .info{flex:1;min-width:0}
-.hist .l1{font-size:18px;font-weight:700;color:#222}
+.hist .l1{font-size:17px;font-weight:700;color:#222}
+.hist .nw{white-space:nowrap}
 .hist .l2{font-size:15px;color:#777}
 .hist button{flex:0 0 auto;padding:8px 12px;font-size:16px;border-radius:10px;border:none;background:#e7f1e9;color:#1f5a2a;font-weight:700;font-family:inherit}
 .statgrid small{display:block;font-size:14px;color:#888;margin-top:2px}
@@ -111,6 +112,9 @@ nav button:disabled{opacity:.35}
 @keyframes pop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
 .win .big{animation:bounceIn .8s cubic-bezier(.2,1.6,.4,1)}
 @keyframes bounceIn{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
+.sortbar{display:flex;gap:6px;margin:0 0 6px}
+.sortbar button{flex:1;padding:8px 2px;border-radius:10px;border:1.5px solid #cfd8d0;background:#fff;font-size:15px;font-weight:600;color:#355;font-family:inherit}
+.sortbar button.on{border-color:#256b32;background:#e7f1e9;color:#1f5a2a}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:rgba(20,20,20,.88);color:#fff;padding:12px 20px;border-radius:24px;font-size:18px;opacity:0;transition:.25s;pointer-events:none;z-index:6000;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
@@ -202,7 +206,8 @@ nav button:disabled{opacity:.35}
 <div class="overlay" id="ovHeroDetail"><div class="panel">
   <h2 id="hdName"></h2>
   <div class="statgrid" id="hdStats"></div>
-  <h3>最近過關紀錄</h3>
+  <h3 id="hdHistTitle">過關紀錄</h3>
+  <div class="sortbar" id="hdSort"><button data-s="new" class="on">🕒 最新</button><button data-s="time">⏱ 時間最短</button><button data-s="moves">👣 步數最少</button></div>
   <div id="hdHist"></div>
   <p class="muted" id="hdNote"></p>
   <div class="row"><button class="primary" data-close>返回英雄榜</button></div>
@@ -263,7 +268,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.8', APP_DATE='2026-11-27';
+const APP_VERSION='v3.0', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -802,7 +807,7 @@ async function submitOnline(name){
   const o=onl();if(!o)return 'offline';
   const {fs,db}=o, el=Math.max(1,S.elapsed), mv=Math.max(1,S.moves), sc=score(), deal=S.deal, key=keyOf(name);
   const old=await ensureHero(name);
-  const hist=((old&&Array.isArray(old.history))?old.history:[]).slice(-29);
+  const hist=((old&&Array.isArray(old.history))?old.history:[]).slice(-5000);
   hist.push({deal,time:el,moves:mv,score:sc,at:Date.now()});
   const better=(v,b)=>!old||typeof old[b]!=='number'||v<old[b];
   const newTime=!!old&&better(el,'bestTime'), newMoves=!!old&&better(mv,'fewestMoves');
@@ -856,6 +861,7 @@ $('heroList').addEventListener('click',e=>{const row=e.target.closest&&e.target.
 function fmtWhen(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`}
 function statCell(label,val,sub){return `<div><b>${val}</b><span>${label}</span>${sub?`<small>${sub}</small>`:''}</div>`}
 async function showHeroDetail(name){
+  hdSort='new';hdData=null;
   $('hdName').textContent='👤 '+name;$('hdStats').innerHTML='';$('hdHist').innerHTML='<div class="empty">載入中…</div>';$('hdNote').textContent='';
   show('ovHeroDetail');
   let h=null;
@@ -869,12 +875,24 @@ async function showHeroDetail(name){
     statCell('最快',fmt(h.bestTime),dealTxt(h.bestTimeDeal))+
     statCell('最少步數',h.fewestMoves+' 步',dealTxt(h.fewestMovesDeal))+
     statCell('最高分',h.bestScore||0,dealTxt(h.bestScoreDeal));
-  const hist=Array.isArray(h.history)?h.history.slice().reverse():[];
-  $('hdHist').innerHTML=hist.length?hist.map(r=>`<div class="hist"><div class="info"><div class="l1">第 #${r.deal} 局　${fmt(r.time)}・${r.moves} 步</div><div class="l2">${fmtWhen(r.at)}　分數 ${r.score}</div></div><button data-deal="${r.deal}">挑戰</button><button class="share" data-share="${r.deal}" data-txt="${esc(name)} 在第 #${r.deal} 局：${fmt(r.time)}・${r.moves} 步">分享</button></div>`).join('')
+  hdData={name,h};renderHeroHist();
+}
+let hdData=null, hdSort='new';
+function renderHeroHist(){
+  if(!hdData)return;
+  const {name,h}=hdData;
+  document.querySelectorAll('#hdSort button').forEach(b=>b.classList.toggle('on',b.dataset.s===hdSort));
+  let hist=Array.isArray(h.history)?h.history.slice():[];
+  if(hdSort==='new')hist.sort((a,b)=>(b.at||0)-(a.at||0));
+  else if(hdSort==='time')hist.sort((a,b)=>a.time-b.time||a.moves-b.moves);
+  else hist.sort((a,b)=>a.moves-b.moves||a.time-b.time);
+  $('hdHistTitle').textContent=`過關紀錄（共 ${hist.length} 場）`;
+  $('hdHist').innerHTML=hist.length?hist.map(r=>`<div class="hist"><div class="info"><div class="l1">第 #${r.deal} 局　<span class="nw">${fmt(r.time)}・${r.moves} 步</span></div><div class="l2">${fmtWhen(r.at)}　分數 ${r.score}</div></div><button data-deal="${r.deal}">挑戰</button><button class="share" data-share="${r.deal}" data-txt="${esc(name)} 在第 #${r.deal} 局：${fmt(r.time)}・${r.moves} 步">分享</button></div>`).join('')
     :'<div class="empty">還沒有細節紀錄</div>';
   const shown=hist.length, older=(h.wins||0)-shown;
   $('hdNote').textContent=(older>0?`另外 ${older} 場是較早的紀錄，當時還沒有記錄細節。`:'')+'按「挑戰」玩同一副牌，按「分享」把挑戰連結傳給朋友。';
 }
+document.querySelectorAll('#hdSort button').forEach(b=>b.onclick=()=>{hdSort=b.dataset.s;renderHeroHist()});
 $('hdHist').addEventListener('click',e=>{
   const t=e.target.closest?e.target:null;if(!t)return;
   const sh=t.closest('button[data-share]');if(sh){shareDeal(+sh.dataset.share,sh.dataset.txt);return}
