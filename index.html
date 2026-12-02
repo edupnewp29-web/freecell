@@ -111,6 +111,10 @@ nav button:disabled{opacity:.35}
 @keyframes pop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
 .win .big{animation:bounceIn .8s cubic-bezier(.2,1.6,.4,1)}
 @keyframes bounceIn{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
+.sortbar{display:none;gap:8px;margin:-2px 0 8px}
+.sortbar.show{display:flex}
+.sortbar button{flex:1;padding:8px 4px;border-radius:10px;border:1.5px solid #cfd8d0;background:#fff;font-size:16px;font-weight:600;color:#355;font-family:inherit}
+.sortbar button.on{border-color:#256b32;background:#e7f1e9;color:#1f5a2a}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:rgba(20,20,20,.88);color:#fff;padding:12px 20px;border-radius:24px;font-size:18px;opacity:0;transition:.25s;pointer-events:none;z-index:6000;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
@@ -185,7 +189,8 @@ nav button:disabled{opacity:.35}
 
 <div class="overlay" id="ovHeroes"><div class="panel">
   <h2>🏆 英雄榜</h2>
-  <div class="tabs"><button data-k="wins" class="on">勝場</button><button data-k="bestTime">最快</button><button data-k="deal">本局</button></div>
+  <div class="tabs"><button data-k="wins" class="on">勝場</button><button data-k="best">最佳紀錄</button><button data-k="deal">本局</button></div>
+  <div class="sortbar" id="sortBar"><button data-s="time">⏱ 時間最短</button><button data-s="moves">👣 步數最少</button></div>
   <p class="muted" id="heroMode" style="margin:0 0 6px"></p>
   <div id="heroList"></div>
   <p class="muted" id="heroNote"></p>
@@ -263,7 +268,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v2.8', APP_DATE='2026-11-27';
+const APP_VERSION='v2.9', APP_DATE='2026-11-27';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -771,7 +776,7 @@ function rankList(k){
   return arr;
 }
 function fmtHero(k,h){return k==='wins'?h.wins+' 勝':k==='bestTime'?fmt(h.bestTime):h.fewestMoves+' 步'}
-let heroTab='wins', heroUnsub=null;
+let heroTab='wins', heroUnsub=null, heroSort='time';
 const onl=()=>window.__online||null;
 // one record per game name: the same name on any phone is the same player
 const keyOf=n=>String(n).trim().toLowerCase();
@@ -819,7 +824,13 @@ async function submitOnline(name){
   delete heroCache[key];
   const rref=fs.doc(db,'dealRuns',String(deal),'runs',key);
   const rs=await fs.getDoc(rref);
-  if(!rs.exists()||el<rs.data().time)await fs.setDoc(rref,{name,time:el,moves:mv,lastUid:o.uid,at:fs.serverTimestamp(),atMs:Date.now()});
+  const ro=rs.exists()?rs.data():null, roMin=ro?(ro.minMoves??ro.moves):null;
+  if(!ro||el<ro.time||mv<roMin){
+    const tBetter=!ro||el<ro.time;
+    await fs.setDoc(rref,{name,time:tBetter?el:ro.time,moves:tBetter?mv:ro.moves,minMoves:ro?Math.min(roMin,mv):mv,
+      lastUid:o.uid,at:tBetter?fs.serverTimestamp():(ro.at||fs.serverTimestamp()),atMs:tBetter?Date.now():(ro.atMs||Date.now()),
+      minMovesAt:(!ro||mv<roMin)?Date.now():(ro.minMovesAt||ro.atMs||Date.now())});
+  }
   // where do we stand now?
   const rankIn=async(q)=>{try{const qs=await fs.getDocs(q);const i=qs.docs.findIndex(d=>keyOf(d.data().name)===key);return i>=0?i+1:0}catch(e){return 0}};
   const H=fs.collection(db,'heroes');
@@ -885,13 +896,16 @@ function showLocalHeroes(){
   $('heroMode').textContent='📱 本機紀錄';
   $('heroNote').textContent='目前連不上線上英雄榜，先顯示這支手機上的紀錄。';
   if(heroTab==='deal'){$('heroList').innerHTML='<div class="empty">「本局」排行需要連上線上英雄榜</div>';return}
-  const arr=rankList(heroTab);
-  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(heroTab,h),n===player,null,null)).join('')
+  const k=heroTab==='best'?(heroSort==='time'?'bestTime':'fewestMoves'):heroTab;
+  const arr=rankList(k);
+  $('heroList').innerHTML=arr.length?arr.slice(0,30).map(([n,h],i)=>heroRow(i,n,fmtHero(k,h),n===player,null,null)).join('')
     :'<div class="empty">還沒有人上榜，過關後登錄名字就會出現在這裡</div>';
 }
 function showHeroes(){
-  if(heroTab==='fewestMoves')heroTab='wins';
+  if(heroTab==='bestTime'||heroTab==='fewestMoves')heroTab='best';
   document.querySelectorAll('#ovHeroes .tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===heroTab));
+  $('sortBar').classList.toggle('show',heroTab!=='wins');
+  document.querySelectorAll('#sortBar button').forEach(b=>b.classList.toggle('on',b.dataset.s===heroSort));
   show('ovHeroes');stopHeroes();
   const o=onl();
   if(!o){showLocalHeroes();return}
@@ -899,22 +913,33 @@ function showHeroes(){
   $('heroMode').textContent=heroTab==='deal'?`第 #${S.deal} 局`:'';
   $('heroNote').textContent='點名字可以看紀錄、挑戰同一局。';
   $('heroList').innerHTML='<div class="empty">載入中…</div>';
+  const byTime=heroSort==='time';
   const q=heroTab==='deal'
-    ?fs.query(fs.collection(db,'dealRuns',String(S.deal),'runs'),fs.orderBy('time','asc'),fs.limit(50))
-    :fs.query(fs.collection(db,'heroes'),fs.orderBy(heroTab,heroTab==='wins'?'desc':'asc'),fs.limit(50));
-  const tab=heroTab;
+    ?fs.query(fs.collection(db,'dealRuns',String(S.deal),'runs'),fs.orderBy('time','asc'),fs.limit(100))
+    :heroTab==='wins'
+      ?fs.query(fs.collection(db,'heroes'),fs.orderBy('wins','desc'),fs.limit(50))
+      :fs.query(fs.collection(db,'heroes'),fs.orderBy(byTime?'bestTime':'fewestMoves','asc'),fs.limit(50));
+  const tab=heroTab, sort=heroSort;
   heroUnsub=fs.onSnapshot(q,snap=>{
-    if(tab!==heroTab)return;
-    const rows=snap.docs.map(d=>d.data());
+    if(tab!==heroTab||sort!==heroSort)return;
+    let rows=snap.docs.map(d=>d.data());
+    if(tab==='deal'&&!byTime){
+      rows=rows.map(r=>({...r,mm:r.minMoves??r.moves})).sort((a,b)=>a.mm-b.mm||a.time-b.time);
+    }
+    rows=rows.slice(0,50);
     $('heroList').innerHTML=rows.length?rows.map((r,i)=>{
-      const val=tab==='deal'?fmt(r.time):tab==='wins'?r.wins+' 勝':fmt(r.bestTime);
       const me=!!player&&keyOf(r.name)===keyOf(player);
-      if(tab==='deal')return heroRow(i,r.name,val,me,null,r.atMs||(r.at&&r.at.toMillis?r.at.toMillis():0));
-      if(tab==='wins')return heroRow(i,r.name,val,me,null,null);
-      return heroRow(i,r.name,val,me,r.bestTimeDeal,r.bestTimeAt);
+      if(tab==='wins')return heroRow(i,r.name,r.wins+' 勝',me,null,null);
+      if(tab==='deal'){
+        const at=byTime?(r.atMs||(r.at&&r.at.toMillis?r.at.toMillis():0)):(r.minMovesAt||r.atMs||0);
+        return heroRow(i,r.name,byTime?fmt(r.time):r.mm+' 步',me,null,at);
+      }
+      return byTime?heroRow(i,r.name,fmt(r.bestTime),me,r.bestTimeDeal,r.bestTimeAt)
+                   :heroRow(i,r.name,r.fewestMoves+' 步',me,r.fewestMovesDeal,r.fewestMovesAt);
     }).join(''):`<div class="empty">${tab==='deal'?'這一局還沒有人過關，搶第一！':'還沒有人上榜，搶第一！'}</div>`;
   },err=>{console.warn(err);showLocalHeroes()});
 }
+document.querySelectorAll('#sortBar button').forEach(b=>b.onclick=()=>{heroSort=b.dataset.s;showHeroes()});
 document.querySelectorAll('#ovHeroes .tabs button').forEach(b=>b.onclick=()=>{heroTab=b.dataset.k;showHeroes()});
 function updatePlayerLabel(){$('playerName').textContent=(player||'未設定')+' ›'}
 function setPlayer(n){n=cleanName(n);if(!n){toast('請輸入名字');return false}player=n;save('fc_player',player);updatePlayerLabel();if(onl())ensureHero(player).catch(e=>console.warn(e));if(typeof presenceWrite==='function')presenceWrite(false);return true}
