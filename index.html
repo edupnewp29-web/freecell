@@ -268,7 +268,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v3.0', APP_DATE='2026-11-27';
+const APP_VERSION='v3.1', APP_DATE='2026-12-17';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -416,17 +416,40 @@ function playNotes(notes){
   if(!settings.sound||!audioCtx)return;
   try{
     const t0=audioCtx.currentTime+0.05;
-    notes.forEach(([f,at,dur,type])=>{
+    const master=audioCtx.createGain();master.gain.value=0.9;master.connect(audioCtx.destination);
+    notes.forEach(([f,at,dur,type,vol])=>{
       const o=audioCtx.createOscillator(),g=audioCtx.createGain();
       o.type=type||'triangle';o.frequency.value=f;
-      g.gain.setValueAtTime(0.0001,t0+at);g.gain.exponentialRampToValueAtTime(0.25,t0+at+0.02);
+      g.gain.setValueAtTime(0.0001,t0+at);g.gain.exponentialRampToValueAtTime(vol||0.22,t0+at+0.015);
       g.gain.exponentialRampToValueAtTime(0.0001,t0+at+dur);
-      o.connect(g);g.connect(audioCtx.destination);o.start(t0+at);o.stop(t0+at+dur+0.05);
+      o.connect(g);g.connect(master);o.start(t0+at);o.stop(t0+at+dur+0.05);
     });
   }catch(e){}
 }
-const winTune=()=>playNotes([[523,0,.18],[659,.15,.18],[784,.3,.18],[1047,.45,.5]]);
-const heroTune=()=>playNotes([[392,0,.15,'square'],[392,.16,.15,'square'],[392,.32,.15,'square'],[523,.5,.6,'square'],[659,.75,.25],[784,.95,.25],[1047,1.15,.8]]);
+/* a little library of short, original celebration tunes */
+const NF=n=>{const m=/^([A-G])(#?)(\d)$/.exec(n);const k={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]?1:0);return 440*Math.pow(2,(k+12*(+m[3]+1)-69)/12)};
+const seq=(ns,at,step,dur,type,vol)=>ns.map((n,i)=>[NF(n),at+i*step,dur,type,vol]);
+const chord=(ns,at,dur,type,vol)=>ns.map(n=>[NF(n),at,dur,type,vol||0.1]);
+const bell=(n,at,dur)=>[[NF(n),at,dur,'sine',.2],[NF(n)*2.76,at,dur*.45,'sine',.05],[NF(n)*5.4,at,dur*.25,'sine',.025]];
+const WIN_TUNES=[
+  ()=>seq(['C5','E5','G5'],0,.15,.18).concat([[NF('C6'),.45,.55]]),                                   // 上行琶音
+  ()=>seq(['E6','G6','A6','C7','A6','C7','E7'],0,.12,.35,'sine',.16),                                  // 音樂盒
+  ()=>[...bell('G5',0,1.2),...bell('E5',.3,1.2),...bell('C5',.6,1.4),...bell('C6',1,1.8)],             // 鐘聲
+  ()=>seq(['C5','G5','E5','C6','G5','E6'],0,.11,.12,'sine',.28).concat(chord(['C5','E5','G5','C6'],.75,.8,'sine',.1)), // 馬林巴
+  ()=>seq(['C5','D5','E5','F5','G5','A5','B5','C6','D6','E6'],0,.045,.1,'triangle',.16).concat(chord(['C5','E5','G5','C6'],.5,.9,'triangle',.11)), // 華麗滑音
+  ()=>chord(['C4','E4','G4','C5'],0,.4,'triangle').concat(chord(['F4','A4','C5','F5'],.4,.4,'triangle'),chord(['G4','B4','D5','G5'],.8,.4,'triangle'),chord(['C5','E5','G5','C6'],1.2,.9,'triangle')), // 和弦進行
+  ()=>seq(['C5','E5','G5','C6','E5','G5','C6','E6','G5','C6','E6','G6'],0,.06,.07,'square',.09).concat([[NF('C7'),.75,.35,'square',.08]]), // 8-bit 遊戲機
+  ()=>seq(['G5','E5','C5','E5','G5','C6'],0,.16,.18,'triangle',.2).concat([[NF('E6'),.98,.18,'triangle',.2],[NF('C6'),1.16,.6,'triangle',.22]]) // 輕快小調
+];
+const HERO_TUNES=[
+  ()=>[...seq(['G4','G4','G4'],0,.16,.14,'square',.12),[NF('C5'),.5,.55,'square',.13],...seq(['E5','G5'],.75,.2,.22),[NF('C6'),1.15,.8]], // 號角
+  ()=>[...seq(['C5','E5','G5','C6'],0,.12,.15,'sawtooth',.07),...chord(['C5','E5','G5','C6'],.55,.25,'square',.06),...chord(['D5','F5','A5','D6'],.85,.25,'square',.06),...chord(['E5','G5','C6','E6'],1.15,1,'triangle',.11)], // 凱旋進行曲
+  ()=>[...bell('C6',0,1),...bell('E6',.18,1),...bell('G6',.36,1),...bell('C7',.54,1.6),...chord(['C5','G5','C6'],.54,1.2,'triangle',.08)] // 頒獎鐘聲
+];
+let lastWinTune=-1,lastHeroTune=-1;
+function pickTune(list,last){let i;do{i=Math.floor(Math.random()*list.length)}while(list.length>1&&i===last);return i}
+const winTune=()=>{lastWinTune=pickTune(WIN_TUNES,lastWinTune);playNotes(WIN_TUNES[lastWinTune]())};
+const heroTune=()=>{lastHeroTune=pickTune(HERO_TUNES,lastHeroTune);playNotes(HERO_TUNES[lastHeroTune]())};
 function confetti(gold){
   const c=document.createElement('canvas'),dpr=Math.min(2,window.devicePixelRatio||1);
   c.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:6500;pointer-events:none';
