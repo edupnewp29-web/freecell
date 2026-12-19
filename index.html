@@ -268,7 +268,7 @@ if (FIREBASE_CONFIG) {
 <script>
 (function(){
 'use strict';
-const APP_VERSION='v3.2', APP_DATE='2026-12-17';
+const APP_VERSION='v3.3', APP_DATE='2026-12-17';
 const SUITS=['♣','♦','♥','♠'];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const rank=id=>id>>2, suit=id=>id&3, red=id=>(id&3)===1||(id&3)===2;
@@ -410,10 +410,31 @@ function autoCollect(){
 }
 /* ---------- celebrations ---------- */
 let audioCtx=null;
-function unlockAudio(){try{if(!audioCtx){const A=window.AudioContext||window.webkitAudioContext;if(A)audioCtx=new A()}if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume()}catch(e){}}
+function unlockAudio(){
+  try{
+    const A=window.AudioContext||window.webkitAudioContext;
+    if(!A)return;
+    if(!audioCtx||audioCtx.state==='closed')audioCtx=new A();
+    // iOS can leave it 'suspended' or 'interrupted' (after locking the phone, a call, or the app in the background)
+    if(audioCtx.state!=='running'){
+      const p=audioCtx.resume();
+      if(p&&p.catch)p.catch(()=>{});
+      // play a silent blip inside the tap so iOS really re-opens the audio
+      const o=audioCtx.createOscillator(),g=audioCtx.createGain();g.gain.value=0.0001;
+      o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+0.02);
+    }
+  }catch(e){}
+}
 window.addEventListener('pointerdown',unlockAudio,{passive:true});
+window.addEventListener('touchend',unlockAudio,{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&audioCtx&&audioCtx.state!=='running'){try{const p=audioCtx.resume();if(p&&p.catch)p.catch(()=>{})}catch(e){}}});
 function playNotes(notes){
   if(!settings.sound||!audioCtx)return;
+  if(audioCtx.state!=='running'){
+    // try to wake it up, then play once it is running
+    try{audioCtx.resume().then(()=>{if(audioCtx.state==='running')playNotes(notes)}).catch(()=>{})}catch(e){}
+    return;
+  }
   try{
     const t0=audioCtx.currentTime+0.05;
     const master=audioCtx.createGain();master.gain.value=0.9;master.connect(audioCtx.destination);
